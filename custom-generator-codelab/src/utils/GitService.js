@@ -9,10 +9,10 @@ import { ToolboxConfigManager } from './ToolboxConfigManager.js';
  * Browser-based Git client for cloning, pulling, and pushing B2J projects.
  *
  * Uses isomorphic-git with a LightningFS (IndexedDB-backed) virtual
- * filesystem.  The repository URL and username are persisted in localStorage
- * so they survive browser restarts.  The password / token is kept only in
- * sessionStorage for security, meaning the user may be prompted to re-enter
- * it after closing and reopening the browser.
+ * filesystem.  The repository URL and username are kept in sessionStorage so
+ * they survive a page reload.  The password / token is only ever held in
+ * memory and is never written to browser storage, so the user is prompted for
+ * it again after reloading the page.
  *
  * File mapping:
  *  - `.json` files → Blockly workspace JSON stored in localStorage
@@ -37,13 +37,13 @@ export class GitService {
     ? __CORS_PROXY_URL__
     : '';
 
-  /** sessionStorage key that holds the full config (URL + credentials) for the active session. */
-  static SESSION_KEY = 'b2j_git_config';
-
   /**
-   * localStorage key that persists the non-sensitive parts of the config
-   * (URL + username, NO password/token) across browser sessions.
+   * Storage key used by earlier versions for the full config including the
+   * password. Only read once to migrate open tabs, then deleted.
    */
+  static LEGACY_SESSION_KEY = 'b2j_git_config';
+
+  /** Storage key for the non-sensitive config: URL, username, loginRequired. */
   static LOCAL_KEY = 'b2j_git_persist';
 
   /** Root directory inside the virtual filesystem. */
@@ -56,6 +56,13 @@ export class GitService {
 
   /** @type {LightningFS|null} */
   static _fs = null;
+
+  /**
+   * Password / token for the current page, or `null` when it is not known
+   * (e.g. after a reload). Must never be written to browser storage.
+   * @type {string|null}
+   */
+  static _password = null;
 
   // ── Filesystem helpers ───────────────────────────────────────────────────
 
@@ -90,61 +97,77 @@ export class GitService {
     }
   }
 
-  // ── Session config ───────────────────────────────────────────────────────
+  // ── Connection config ────────────────────────────────────────────────────
 
   /**
-   * Returns the stored git connection config, or `null` if none exists.
-   *
-   * Priority:
-   *  1. sessionStorage – has full config including password (current session).
-   *  2. localStorage   – has URL + username only (persisted across sessions);
-   *                      password will be empty and must be re-entered for
-   *                      operations that require authentication.
+   * Moves a config written by an earlier version out of browser storage: the
+   * password goes into memory, URL and username into LOCAL_KEY.
+   */
+  static _migrateLegacyConfig() {
+    const raw = LocalStorageManager.getItem(this.LEGACY_SESSION_KEY);
+    if (raw === null) return;
+    LocalStorageManager.removeItem(this.LEGACY_SESSION_KEY);
+    try {
+      const { url, username, password } = JSON.parse(raw);
+      if (url) this._storeConfig(url, username ?? '', password ?? '');
+    } catch {
+      /* unreadable entry – nothing to migrate */
+    }
+  }
+
+  /**
+   * Returns the git connection config, or `null` if none exists.
+   * `password` is empty when it has to be entered (again).
    *
    * @returns {{ url: string, username: string, password: string }|null}
    */
   static getStoredConfig() {
-    const sessionRaw = globalThis.sessionStorage?.getItem(this.SESSION_KEY);
-    if (sessionRaw) return JSON.parse(sessionRaw);
-
-    // Fall back to the persistent (non-sensitive) localStorage entry.
-    const localRaw = LocalStorageManager.getItem(this.LOCAL_KEY);
-    return localRaw ? { ...JSON.parse(localRaw), password: '' } : null;
+    this._migrateLegacyConfig();
+    const raw = LocalStorageManager.getItem(this.LOCAL_KEY);
+    if (!raw) return null;
+    const { url, username } = JSON.parse(raw);
+    return { url, username, password: this._password ?? '' };
   }
 
   /**
-   * Returns true if the current session has a stored password / token.
-   * When false the user must re-enter credentials before pull / push.
+   * Returns true if pull / push can run without asking for a password: either
+   * it is known, or the repository was connected without one.
    */
   static hasSessionCredentials() {
-    return globalThis.sessionStorage?.getItem(this.SESSION_KEY) !== null;
+    this._migrateLegacyConfig();
+    if (this._password !== null) return true;
+    const raw = LocalStorageManager.getItem(this.LOCAL_KEY);
+    if (!raw) return false;
+    const { username, loginRequired } = JSON.parse(raw);
+    return !(loginRequired ?? Boolean(username));
   }
 
   /**
-   * Persists git connection config.
-   *  - URL + username → localStorage (survives browser close)
-   *  - Full config incl. password → sessionStorage (cleared on browser close)
+   * Remembers the git connection config: URL and username in browser storage,
+   * the password in memory only.
    *
    * @param {string} url      – clean repo URL (without embedded credentials)
    * @param {string} username
    * @param {string} password – token or password
    */
   static _storeConfig(url, username, password) {
-    // Persist non-sensitive parts across sessions.
+    this._password = password;
+    const loginRequired = Boolean(username) || password !== '';
     LocalStorageManager.setItem(
       this.LOCAL_KEY,
-      JSON.stringify({ url, username }),
-    );
-    // Full config (including password) only for the current session.
-    globalThis.sessionStorage?.setItem(
-      this.SESSION_KEY,
-      JSON.stringify({ url, username, password }),
+      JSON.stringify({ url, username, loginRequired }),
     );
   }
 
-  /** Clears the stored git config from both storages (effectively "disconnects"). */
+  /** Forgets the password so that the next pull / push asks for it again. */
+  static forgetPassword() {
+    this._password = null;
+  }
+
+  /** Clears the git config (effectively "disconnects"). */
   static clearConfig() {
-    globalThis.sessionStorage?.removeItem(this.SESSION_KEY);
+    this._password = null;
+    LocalStorageManager.removeItem(this.LEGACY_SESSION_KEY);
     LocalStorageManager.removeItem(this.LOCAL_KEY);
   }
 

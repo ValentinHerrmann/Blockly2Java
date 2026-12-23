@@ -1371,10 +1371,9 @@ async function handleClone() {
 }
 
 /**
- * Ensures that git credentials (URL + password) are available for the current
- * session.  If the session has expired (browser was closed and reopened) but
- * the repo URL is still known from localStorage, prompts the user to re-enter
- * their password and re-stores it in sessionStorage.
+ * Ensures that git credentials are available.  The password is only kept in
+ * memory, so after a page reload the repo URL is still known but the password
+ * is not; in that case the user is prompted for it.
  *
  * @returns {Promise<boolean>} false when the user cancels the password dialog
  */
@@ -1384,12 +1383,20 @@ async function ensureCredentials() {
   const cfg = GitService.getStoredConfig();
   if (!cfg) return false;  // no repo known at all
 
-  // Session expired — ask for password.
+  // Page was reloaded — ask for password.
   const pwResult = await GitDialog.showPasswordDialog(cfg.username);
   if (!pwResult) return false;  // user cancelled
 
   GitService._storeConfig(cfg.url, cfg.username, pwResult.password);
   return true;
+}
+
+/**
+ * Drops the remembered password when the server rejected it, so that a typo
+ * can be corrected on the next attempt.
+ */
+function forgetRejectedPassword(err) {
+  if ([401, 403].includes(err?.data?.statusCode)) GitService.forgetPassword();
 }
 
 /**
@@ -1422,6 +1429,7 @@ async function handlePull() {
     );
   } catch (err) {
     dismiss();
+    forgetRejectedPassword(err);
     console.error('Git pull failed:', err);
     await GitDialog.showMessage('Fehler beim Pull', err.message);
   }
@@ -1453,6 +1461,7 @@ async function handleCommitAndPush() {
     await GitDialog.showMessage('Push erfolgreich', 'Änderungen wurden gepusht.');
   } catch (err) {
     dismiss();
+    forgetRejectedPassword(err);
     console.error('Git commit & push failed:', err);
     await GitDialog.showMessage('Fehler beim Push', err.message);
   }
