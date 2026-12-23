@@ -69,3 +69,22 @@ describe('GitService config', () => {
     assert.ok(!GitService.hasSessionCredentials());
   });
 });
+
+describe('GitService.parseGitUrl', () => {
+  it('never leaves credentials in the URL', () => {
+    assert.deepStrictEqual(GitService.parseGitUrl('https://user:100%x@git.example/r.git'),
+      { url: 'https://git.example/r.git', username: 'user', password: '100%x' });
+    assert.deepStrictEqual(GitService.parseGitUrl('https://user:p%40ss@git.example/r.git'),
+      { url: 'https://git.example/r.git', username: 'user', password: 'p@ss' });
+  });
+
+  it('treats a token in the username position as password', () => {
+    for (const token of [`ghp_${'a1'.repeat(18)}`, `github_pat_${'a1'.repeat(20)}`, `glpat-${'a1'.repeat(10)}`]) {
+      for (const suffix of ['', ':x-oauth-basic']) {
+        assert.deepStrictEqual(GitService.parseGitUrl(`https://${token}${suffix}@git.example/r.git`),
+          { url: 'https://git.example/r.git', username: 'oauth2', password: token });
+      }
+    }
+    assert.strictEqual(GitService.parseGitUrl('https://ghp_user@git.example/r.git').username, 'ghp_user');
+  });
+});

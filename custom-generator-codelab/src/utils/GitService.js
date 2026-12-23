@@ -47,6 +47,9 @@ export class GitService {
   /** Storage key for the non-sensitive config: URL, username, loginRequired. */
   static LOCAL_KEY = 'b2j_git_persist';
 
+  /** GitHub and GitLab access tokens. */
+  static TOKEN_PATTERN = /^(gh[opusr]_|github_pat_|glpat-)[\w-]{16,}/;
+
   /** Root directory inside the virtual filesystem. */
   static REPO_DIR = '/repo';
 
@@ -185,18 +188,29 @@ export class GitService {
    * Accepted formats:
    *  - `https://user:token@github.com/owner/repo.git`
    *  - `https://user@github.com/owner/repo.git`
+   *  - `https://token@github.com/owner/repo.git` (GitHub / GitLab tokens)
    *  - `https://github.com/owner/repo.git`
    *
    * @param {string} rawUrl
    * @returns {{ url: string, username: string, password: string }}
    */
   static parseGitUrl(rawUrl) {
+    // Credentials must never stay in the URL, even with a stray '%' in them.
+    const decode = (text) => {
+      try { return decodeURIComponent(text); } catch { return text; }
+    };
     try {
       const urlObj = new URL(rawUrl);
-      const username = decodeURIComponent(urlObj.username || '');
-      const password = decodeURIComponent(urlObj.password || '');
+      let username = decode(urlObj.username);
+      let password = decode(urlObj.password);
       urlObj.username = '';
       urlObj.password = '';
+      if (this.TOKEN_PATTERN.test(username)) {
+        // https://<token>@host/…: the username is stored and used as commit
+        // author, so the token has to be the password. Any name works with it.
+        password = username;
+        username = 'oauth2';
+      }
       return { url: urlObj.toString(), username, password };
     } catch {
       return { url: rawUrl, username: '', password: '' };
