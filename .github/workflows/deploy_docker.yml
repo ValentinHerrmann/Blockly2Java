@@ -9,6 +9,8 @@ on:
 
 jobs:
   build-and-deploy:
+    # Dependabot PRs get no secrets and must not replace the :dev image.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     environment:
       name: ${{ github.event_name == 'release' && 'production' || 'b2j-dev' }}
