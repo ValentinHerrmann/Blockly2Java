@@ -61,6 +61,22 @@ describe('CORS proxy worker', () => {
     assert.strictEqual(res.headers.get('access-control-allow-origin'), '*');
   });
 
+  it('follows redirects of renamed repositories, but not to other pages', async () => {
+    const path = 'example.com/r/info/refs?service=git-upload-pack';
+    for (const [url, status] of [
+      ['https://example.com/new/info/refs?service=git-upload-pack', 200],
+      ['https://victim.example/page.html', 502],
+    ]) {
+      const upstream = new Response('content');
+      Object.defineProperties(upstream, { redirected: { value: true }, url: { value: url } });
+      mock.method(globalThis, 'fetch', async () => upstream);
+      const res = await worker.fetch(new Request(P + path));
+      assert.strictEqual(res.status, status, url);
+      assert.strictEqual((await res.text()).includes('content'), status === 200);
+      mock.restoreAll();
+    }
+  });
+
   it('keeps git content types', async () => {
     const type = 'application/x-git-upload-pack-advertisement';
     mock.method(globalThis, 'fetch', async () => new Response('x', { headers: { 'content-type': type } }));

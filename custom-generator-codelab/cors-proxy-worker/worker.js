@@ -41,22 +41,25 @@ function textResponse(message, status) {
   });
 }
 
+/** Whether the URL is one of the three git smart-HTTP requests. */
+function isGitUrl(method, { pathname, searchParams }) {
+  if (method === 'GET') {
+    return pathname.endsWith('/info/refs') && GIT_SERVICES.includes(searchParams.get('service'));
+  }
+  return method === 'POST' && GIT_SERVICES.some((service) => pathname.endsWith('/' + service));
+}
+
 /**
  * Returns the https URL for a git smart-HTTP request, or null for anything
  * else (other paths, IP addresses, single-label hosts, embedded credentials).
  */
 function getGitTarget(method, requestUrl) {
-  const { pathname, search, searchParams } = new URL(requestUrl);
-
-  const isRefs = method === 'GET' && pathname.endsWith('/info/refs') &&
-    GIT_SERVICES.includes(searchParams.get('service'));
-  const isService = method === 'POST' &&
-    GIT_SERVICES.some((service) => pathname.endsWith('/' + service));
-  if (!isRefs && !isService) return null;
+  const url = new URL(requestUrl);
+  if (!isGitUrl(method, url)) return null;
 
   let target;
   try {
-    target = new URL('https://' + pathname.slice(1) + search);
+    target = new URL('https://' + url.pathname.slice(1) + url.search);
   } catch {
     return null;
   }
@@ -94,6 +97,11 @@ export default {
       });
     } catch (err) {
       return textResponse('Proxy error: ' + err.message, 502);
+    }
+
+    // A redirect must not turn this into a proxy for arbitrary pages.
+    if (proxyResponse.redirected && !isGitUrl(request.method, new URL(proxyResponse.url))) {
+      return textResponse('Redirect to a non-git URL', 502);
     }
 
     const resHeaders = new Headers(proxyResponse.headers);
