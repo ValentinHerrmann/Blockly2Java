@@ -78,6 +78,8 @@ jobs:
           echo "sha_tag=$SHA_TAG" >> $GITHUB_OUTPUT
 
       - name: Build and push Docker image
+        env:
+          EXTRA_TAGS: ${{ steps.image_tags.outputs.extra_tags }}
         run: |
           set -e
           CORS_PROXY_URL="${CORS_PROXY_URL}"
@@ -87,12 +89,12 @@ jobs:
           fi
           SHA_TAG="${{ steps.image_tags.outputs.sha_tag }}"
           BUILD_ARGS="-t $SHA_TAG"
-          for TAG in ${{ steps.image_tags.outputs.extra_tags }}; do
+          for TAG in $EXTRA_TAGS; do
             BUILD_ARGS="$BUILD_ARGS -t $TAG"
           done
           DOCKER_BUILDKIT=1 docker build --pull --no-cache --build-arg SKIP_ONLINE_IDE_BUILD=1 --build-arg CORS_PROXY_URL="$CORS_PROXY_URL" $BUILD_ARGS .
           docker push "$SHA_TAG"
-          for TAG in ${{ steps.image_tags.outputs.extra_tags }}; do
+          for TAG in $EXTRA_TAGS; do
             docker push "$TAG"
           done
 
