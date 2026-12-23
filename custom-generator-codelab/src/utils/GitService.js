@@ -3,6 +3,7 @@ import http from 'isomorphic-git/http/web';
 import LightningFS from '@isomorphic-git/lightning-fs';
 import LocalStorageManager from './LocalStorageManager.js';
 import { ToolboxConfigManager } from './ToolboxConfigManager.js';
+import { assertSafeFileNames } from './fileNames.js';
 
 
 /**
@@ -258,9 +259,18 @@ export class GitService {
       depth: 1,
     });
 
-    this._storeConfig(url, finalUsername, finalPassword);
+    let files;
+    try {
+      files = await this._readRepoFiles();
+    } catch (err) {
+      // Don't stay connected to a repository whose files were rejected.
+      await this._rmrf(this.REPO_DIR);
+      this.clearConfig();
+      throw err;
+    }
 
-    return this._readRepoFiles();
+    this._storeConfig(url, finalUsername, finalPassword);
+    return files;
   }
 
   // ── Pull ─────────────────────────────────────────────────────────────────
@@ -635,6 +645,11 @@ export class GitService {
 
     const result = { json: {}, java: {}, md: {}, toolboxConfig: null };
 
+    // Collect .md files from anywhere in the repo tree (outside src/) and
+    // check all names before anything in the current workspace is changed.
+    await this._collectMdFiles(fs, this.REPO_DIR, result.md);
+    assertSafeFileNames([...entries, ...Object.keys(result.md)]);
+
     // Look for a toolbox config file at the repo root.
     try {
       const raw = await fs.promises.readFile(`${this.REPO_DIR}/blockly-config.json`);
@@ -684,9 +699,6 @@ export class GitService {
         result.java[entry] = content;
       }
     }
-
-    // Also collect .md files from anywhere in the repo tree (outside src/).
-    await this._collectMdFiles(fs, this.REPO_DIR, result.md);
 
     // Remove JSON entries from localStorage that no longer exist in the repo.
     const storage = LocalStorageManager.getStorage();
