@@ -298,6 +298,7 @@ export class GitService {
     if (!config) throw new Error('Kein Git-Repository verbunden.');
 
     const fs = this._getFs();
+    const before = await git.resolveRef({ fs, dir: this.REPO_DIR, ref: 'HEAD' });
 
     await git.pull({
       fs,
@@ -313,7 +314,18 @@ export class GitService {
       },
     });
 
-    return this._readRepoFiles();
+    try {
+      return await this._readRepoFiles();
+    } catch (err) {
+      // Undo the pull. Otherwise the next push would commit the unchanged old
+      // workspace on top of the pulled changes and revert them.
+      const ref = await git.currentBranch({ fs, dir: this.REPO_DIR });
+      await git.writeRef({
+        fs, dir: this.REPO_DIR, ref: `refs/heads/${ref}`, value: before, force: true,
+      });
+      await git.checkout({ fs, dir: this.REPO_DIR, ref, force: true });
+      throw err;
+    }
   }
 
   // ── Top-level code detection ────────────────────────────────────────────

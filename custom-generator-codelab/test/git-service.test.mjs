@@ -1,6 +1,10 @@
 // Checks where GitService keeps the git password and how old configs migrate.
-import { beforeEach, describe, it } from 'node:test';
+import { beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import git from 'isomorphic-git';
 import { JSDOM } from 'jsdom';
 
 const dom = new JSDOM('', { url: 'http://localhost/' });
@@ -86,5 +90,32 @@ describe('GitService.parseGitUrl', () => {
       }
     }
     assert.strictEqual(GitService.parseGitUrl('https://ghp_user@git.example/r.git').username, 'ghp_user');
+  });
+});
+
+describe('GitService.pull', () => {
+  it('is undone when a pulled file name is rejected', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'b2j-'));
+    const author = { name: 'a', email: 'a@example' };
+    const commit = async (name) => {
+      fs.writeFileSync(path.join(dir, name), 'x');
+      await git.add({ fs, dir, filepath: name });
+      return git.commit({ fs, dir, message: name, author });
+    };
+    mock.method(git, 'pull', () => commit('<img src=x>.md'));
+    const { _fs, REPO_DIR, CORS_PROXY } = GitService;
+    Object.assign(GitService, { _fs: fs, REPO_DIR: dir, CORS_PROXY: '/proxy' });
+    try {
+      await git.init({ fs, dir });
+      const before = await commit('ok.md');
+      GitService._storeConfig(URL_, 'user', 's3cret');
+      await assert.rejects(GitService.pull(), /unzulässiger Dateiname/);
+      assert.strictEqual(await git.resolveRef({ fs, dir, ref: 'HEAD' }), before);
+      assert.deepStrictEqual(fs.readdirSync(dir).sort(), ['.git', 'ok.md']);
+    } finally {
+      mock.restoreAll();
+      Object.assign(GitService, { _fs, REPO_DIR, CORS_PROXY });
+      fs.rmSync(dir, { recursive: true });
+    }
   });
 });
