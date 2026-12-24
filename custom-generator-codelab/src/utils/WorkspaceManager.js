@@ -23,6 +23,7 @@ import { IdeBridge } from './IdeBridge.js';
 import { GitService } from './GitService.js';
 import { ToolboxConfigManager } from './ToolboxConfigManager.js';
 import { GitDialog } from './GitDialog.js';
+import { assertSafeFileNames } from './fileNames.js';
 import { BlocklyOverlayManager } from './BlocklyOverlayManager.js';
 import emptyTemplate from '../emptyTemplate.json';
 import * as Blockly from 'blockly/core';
@@ -531,6 +532,7 @@ export class WorkspaceManager {
   static async _processZipFile(file, ws) {
     const arrayBuffer = await file.arrayBuffer();
     const zip = await JSZip.loadAsync(arrayBuffer);
+    assertSafeFileNames(Object.keys(zip.files));
 
     const counts = { json: 0, java: 0, md: 0 };
 

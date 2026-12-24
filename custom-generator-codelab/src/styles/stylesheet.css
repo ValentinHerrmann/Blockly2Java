@@ -72,6 +72,15 @@
     
     /* Effects */
     --shadow-strong: rgba(0, 0, 0, 0.08);
+
+    /* Tab bar of the embedded IDE (its own theme variables would win otherwise) */
+    --tab-bar-background: #ececec !important;
+    --tab-inactive-background: #ececec !important;
+    --tab-inactive-color: #727272 !important;
+    --tab-active-background: #ffffff !important;
+    --tab-active-color: #333333 !important;
+    --tab-border: #ececec !important;
+    --tab-separator: #c4c4c4 !important;
     
     /* Opacity Values */
     --opacity-flyout: 0.95;

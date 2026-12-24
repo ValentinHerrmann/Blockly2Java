@@ -77,6 +77,9 @@ const config = {
     ],
     compress: true,
     port: 8080,
+    // Only reachable from this computer; the CORS proxy below must not be
+    // usable from the network.
+    host: 'localhost',
     // Local CORS proxy so browser-based git requests (isomorphic-git)
     // can reach servers that don't set Access-Control-Allow-Origin.
     // Requests to /cors-proxy/{host}/{path} are forwarded to https://{host}/{path}.
@@ -93,6 +96,13 @@ const config = {
 
           // Strip the /cors-proxy/ prefix
           const remainder = req.url.slice('/cors-proxy/'.length);
+
+          // Only git smart-HTTP requests, like the production worker.
+          if (req.method !== 'OPTIONS' &&
+              !/\/(info\/refs\?service=)?git-(upload|receive)-pack$/.test(remainder)) {
+            res.writeHead(403);
+            return res.end('Only git requests are supported');
+          }
 
           // Handle CORS preflight
           if (req.method === 'OPTIONS') {

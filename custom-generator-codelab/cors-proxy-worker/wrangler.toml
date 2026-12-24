@@ -1,6 +1,8 @@
 name = "b2j-cors-proxy"
 main = "worker.js"
-compatibility_date = "2024-01-01"
+# Not older than 2025-09-01: since then git credentials are not forwarded to
+# another origin when a server redirects, and the worker relies on that.
+compatibility_date = "2025-09-01"
 
 # Free plan workers run on Cloudflare's global network.
 # After deploying, your worker URL will be:
