@@ -41,7 +41,7 @@
     "webpack-dev-server": "^6.4.1"
   },
   "dependencies": {
-    "@blockly/continuous-toolbox": "^5.0.19",
+    "@blockly/continuous-toolbox": "^13.5.1",
     "@isomorphic-git/lightning-fs": "^4.10.5",
     "blockly": "^10.4.3",
     "buffer": "^6.0.3",
