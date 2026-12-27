@@ -3,16 +3,17 @@ import http from 'isomorphic-git/http/web';
 import LightningFS from '@isomorphic-git/lightning-fs';
 import LocalStorageManager from './LocalStorageManager.js';
 import { ToolboxConfigManager } from './ToolboxConfigManager.js';
+import { assertSafeFileNames } from './fileNames.js';
 
 
 /**
  * Browser-based Git client for cloning, pulling, and pushing B2J projects.
  *
  * Uses isomorphic-git with a LightningFS (IndexedDB-backed) virtual
- * filesystem.  The repository URL and username are persisted in localStorage
- * so they survive browser restarts.  The password / token is kept only in
- * sessionStorage for security, meaning the user may be prompted to re-enter
- * it after closing and reopening the browser.
+ * filesystem.  The repository URL and username are kept in sessionStorage so
+ * they survive a page reload.  The password / token is only ever held in
+ * memory and is never written to browser storage, so the user is prompted for
+ * it again after reloading the page.
  *
  * File mapping:
  *  - `.json` files → Blockly workspace JSON stored in localStorage
@@ -37,14 +38,17 @@ export class GitService {
     ? __CORS_PROXY_URL__
     : '';
 
-  /** sessionStorage key that holds the full config (URL + credentials) for the active session. */
-  static SESSION_KEY = 'b2j_git_config';
-
   /**
-   * localStorage key that persists the non-sensitive parts of the config
-   * (URL + username, NO password/token) across browser sessions.
+   * Storage key used by earlier versions for the full config including the
+   * password. Only read once to migrate open tabs, then deleted.
    */
+  static LEGACY_SESSION_KEY = 'b2j_git_config';
+
+  /** Storage key for the non-sensitive config: URL, username, loginRequired. */
   static LOCAL_KEY = 'b2j_git_persist';
+
+  /** GitHub and GitLab access tokens. */
+  static TOKEN_PATTERN = /^(gh[opusr]_|github_pat_|glpat-)[\w-]{16,}/;
 
   /** Root directory inside the virtual filesystem. */
   static REPO_DIR = '/repo';
@@ -56,6 +60,13 @@ export class GitService {
 
   /** @type {LightningFS|null} */
   static _fs = null;
+
+  /**
+   * Password / token for the current page, or `null` when it is not known
+   * (e.g. after a reload). Must never be written to browser storage.
+   * @type {string|null}
+   */
+  static _password = null;
 
   // ── Filesystem helpers ───────────────────────────────────────────────────
 
@@ -90,61 +101,77 @@ export class GitService {
     }
   }
 
-  // ── Session config ───────────────────────────────────────────────────────
+  // ── Connection config ────────────────────────────────────────────────────
 
   /**
-   * Returns the stored git connection config, or `null` if none exists.
-   *
-   * Priority:
-   *  1. sessionStorage – has full config including password (current session).
-   *  2. localStorage   – has URL + username only (persisted across sessions);
-   *                      password will be empty and must be re-entered for
-   *                      operations that require authentication.
+   * Moves a config written by an earlier version out of browser storage: the
+   * password goes into memory, URL and username into LOCAL_KEY.
+   */
+  static _migrateLegacyConfig() {
+    const raw = LocalStorageManager.getItem(this.LEGACY_SESSION_KEY);
+    if (raw === null) return;
+    LocalStorageManager.removeItem(this.LEGACY_SESSION_KEY);
+    try {
+      const { url, username, password } = JSON.parse(raw);
+      if (url) this._storeConfig(url, username ?? '', password ?? '');
+    } catch {
+      /* unreadable entry – nothing to migrate */
+    }
+  }
+
+  /**
+   * Returns the git connection config, or `null` if none exists.
+   * `password` is empty when it has to be entered (again).
    *
    * @returns {{ url: string, username: string, password: string }|null}
    */
   static getStoredConfig() {
-    const sessionRaw = globalThis.sessionStorage?.getItem(this.SESSION_KEY);
-    if (sessionRaw) return JSON.parse(sessionRaw);
-
-    // Fall back to the persistent (non-sensitive) localStorage entry.
-    const localRaw = LocalStorageManager.getItem(this.LOCAL_KEY);
-    return localRaw ? { ...JSON.parse(localRaw), password: '' } : null;
+    this._migrateLegacyConfig();
+    const raw = LocalStorageManager.getItem(this.LOCAL_KEY);
+    if (!raw) return null;
+    const { url, username } = JSON.parse(raw);
+    return { url, username, password: this._password ?? '' };
   }
 
   /**
-   * Returns true if the current session has a stored password / token.
-   * When false the user must re-enter credentials before pull / push.
+   * Returns true if pull / push can run without asking for a password: either
+   * it is known, or the repository was connected without one.
    */
   static hasSessionCredentials() {
-    return globalThis.sessionStorage?.getItem(this.SESSION_KEY) !== null;
+    this._migrateLegacyConfig();
+    if (this._password !== null) return true;
+    const raw = LocalStorageManager.getItem(this.LOCAL_KEY);
+    if (!raw) return false;
+    const { username, loginRequired } = JSON.parse(raw);
+    return !(loginRequired ?? Boolean(username));
   }
 
   /**
-   * Persists git connection config.
-   *  - URL + username → localStorage (survives browser close)
-   *  - Full config incl. password → sessionStorage (cleared on browser close)
+   * Remembers the git connection config: URL and username in browser storage,
+   * the password in memory only.
    *
    * @param {string} url      – clean repo URL (without embedded credentials)
    * @param {string} username
    * @param {string} password – token or password
    */
   static _storeConfig(url, username, password) {
-    // Persist non-sensitive parts across sessions.
+    this._password = password;
+    const loginRequired = Boolean(username) || password !== '';
     LocalStorageManager.setItem(
       this.LOCAL_KEY,
-      JSON.stringify({ url, username }),
-    );
-    // Full config (including password) only for the current session.
-    globalThis.sessionStorage?.setItem(
-      this.SESSION_KEY,
-      JSON.stringify({ url, username, password }),
+      JSON.stringify({ url, username, loginRequired }),
     );
   }
 
-  /** Clears the stored git config from both storages (effectively "disconnects"). */
+  /** Forgets the password so that the next pull / push asks for it again. */
+  static forgetPassword() {
+    this._password = null;
+  }
+
+  /** Clears the git config (effectively "disconnects"). */
   static clearConfig() {
-    globalThis.sessionStorage?.removeItem(this.SESSION_KEY);
+    this._password = null;
+    LocalStorageManager.removeItem(this.LEGACY_SESSION_KEY);
     LocalStorageManager.removeItem(this.LOCAL_KEY);
   }
 
@@ -161,18 +188,29 @@ export class GitService {
    * Accepted formats:
    *  - `https://user:token@github.com/owner/repo.git`
    *  - `https://user@github.com/owner/repo.git`
+   *  - `https://token@github.com/owner/repo.git` (GitHub / GitLab tokens)
    *  - `https://github.com/owner/repo.git`
    *
    * @param {string} rawUrl
    * @returns {{ url: string, username: string, password: string }}
    */
   static parseGitUrl(rawUrl) {
+    // Credentials must never stay in the URL, even with a stray '%' in them.
+    const decode = (text) => {
+      try { return decodeURIComponent(text); } catch { return text; }
+    };
     try {
       const urlObj = new URL(rawUrl);
-      const username = decodeURIComponent(urlObj.username || '');
-      const password = decodeURIComponent(urlObj.password || '');
+      let username = decode(urlObj.username);
+      let password = decode(urlObj.password);
       urlObj.username = '';
       urlObj.password = '';
+      if (this.TOKEN_PATTERN.test(username)) {
+        // https://<token>@host/…: the username is stored and used as commit
+        // author, so the token has to be the password. Any name works with it.
+        password = username;
+        username = 'oauth2';
+      }
       return { url: urlObj.toString(), username, password };
     } catch {
       return { url: rawUrl, username: '', password: '' };
@@ -235,9 +273,18 @@ export class GitService {
       depth: 1,
     });
 
-    this._storeConfig(url, finalUsername, finalPassword);
+    let files;
+    try {
+      files = await this._readRepoFiles();
+    } catch (err) {
+      // Don't stay connected to a repository whose files were rejected.
+      await this._rmrf(this.REPO_DIR);
+      this.clearConfig();
+      throw err;
+    }
 
-    return this._readRepoFiles();
+    this._storeConfig(url, finalUsername, finalPassword);
+    return files;
   }
 
   // ── Pull ─────────────────────────────────────────────────────────────────
@@ -251,6 +298,7 @@ export class GitService {
     if (!config) throw new Error('Kein Git-Repository verbunden.');
 
     const fs = this._getFs();
+    const before = await git.resolveRef({ fs, dir: this.REPO_DIR, ref: 'HEAD' });
 
     await git.pull({
       fs,
@@ -266,7 +314,18 @@ export class GitService {
       },
     });
 
-    return this._readRepoFiles();
+    try {
+      return await this._readRepoFiles();
+    } catch (err) {
+      // Undo the pull. Otherwise the next push would commit the unchanged old
+      // workspace on top of the pulled changes and revert them.
+      const ref = await git.currentBranch({ fs, dir: this.REPO_DIR });
+      await git.writeRef({
+        fs, dir: this.REPO_DIR, ref: `refs/heads/${ref}`, value: before, force: true,
+      });
+      await git.checkout({ fs, dir: this.REPO_DIR, ref, force: true });
+      throw err;
+    }
   }
 
   // ── Top-level code detection ────────────────────────────────────────────
@@ -612,6 +671,11 @@ export class GitService {
 
     const result = { json: {}, java: {}, md: {}, toolboxConfig: null };
 
+    // Collect .md files from anywhere in the repo tree (outside src/) and
+    // check all names before anything in the current workspace is changed.
+    await this._collectMdFiles(fs, this.REPO_DIR, result.md);
+    assertSafeFileNames([...entries, ...Object.keys(result.md)]);
+
     // Look for a toolbox config file at the repo root.
     try {
       const raw = await fs.promises.readFile(`${this.REPO_DIR}/blockly-config.json`);
@@ -661,9 +725,6 @@ export class GitService {
         result.java[entry] = content;
       }
     }
-
-    // Also collect .md files from anywhere in the repo tree (outside src/).
-    await this._collectMdFiles(fs, this.REPO_DIR, result.md);
 
     // Remove JSON entries from localStorage that no longer exist in the repo.
     const storage = LocalStorageManager.getStorage();

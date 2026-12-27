@@ -9,6 +9,8 @@ on:
 
 jobs:
   build-and-deploy:
+    # Dependabot PRs get no secrets and must not replace the :dev image.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     environment:
       name: ${{ github.event_name == 'release' && 'production' || 'b2j-dev' }}
@@ -21,10 +23,11 @@ jobs:
     env:
       DOCKER_REGISTRY: ${{ vars.DOCKER_REGISTRY }}
       CORS_PROXY_URL: ${{ secrets.CORS_PROXY_URL }}
+      RELEASE_TAG_NAME: ${{ github.event.release.tag_name }}
 
     steps:
       - name: Check out code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Write version to VERSION file
         run: |
@@ -34,17 +37,17 @@ jobs:
           fi
           short_sha=$(echo ${{ github.sha }} | cut -c1-7)
           if [ "${{ github.event_name }}" = "release" ]; then
-            echo "${{ github.event.release.tag_name }}" > VERSION
+            echo "$RELEASE_TAG_NAME" > VERSION
           else
             echo "${last_released}-${short_sha}" > VERSION
           fi
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to registry
         if: env.DOCKER_REGISTRY != ''
-        uses: docker/login-action@v2
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ vars.DOCKER_REGISTRY }}
           username: ${{ github.actor }}
@@ -64,7 +67,7 @@ jobs:
           BASE_IMAGE="$REGISTRY/$OWNER/$IMAGE_NAME"
           SHA_TAG="$BASE_IMAGE:${{ github.sha }}"
           if [ "${{ github.event_name }}" = "release" ]; then
-            RELEASE_TAG="${{ github.event.release.tag_name }}"
+            RELEASE_TAG="$RELEASE_TAG_NAME"
             DEPLOY_TAG="$BASE_IMAGE:$RELEASE_TAG"
             LATEST_TAG="$BASE_IMAGE:latest"
             echo "deploy_tag=$DEPLOY_TAG" >> $GITHUB_OUTPUT
@@ -77,6 +80,8 @@ jobs:
           echo "sha_tag=$SHA_TAG" >> $GITHUB_OUTPUT
 
       - name: Build and push Docker image
+        env:
+          EXTRA_TAGS: ${{ steps.image_tags.outputs.extra_tags }}
         run: |
           set -e
           CORS_PROXY_URL="${CORS_PROXY_URL}"
@@ -86,19 +91,19 @@ jobs:
           fi
           SHA_TAG="${{ steps.image_tags.outputs.sha_tag }}"
           BUILD_ARGS="-t $SHA_TAG"
-          for TAG in ${{ steps.image_tags.outputs.extra_tags }}; do
+          for TAG in $EXTRA_TAGS; do
             BUILD_ARGS="$BUILD_ARGS -t $TAG"
           done
           DOCKER_BUILDKIT=1 docker build --pull --no-cache --build-arg SKIP_ONLINE_IDE_BUILD=1 --build-arg CORS_PROXY_URL="$CORS_PROXY_URL" $BUILD_ARGS .
           docker push "$SHA_TAG"
-          for TAG in ${{ steps.image_tags.outputs.extra_tags }}; do
+          for TAG in $EXTRA_TAGS; do
             docker push "$TAG"
           done
 
       - name: Deploy on server via SSH (pull image and restart container)
         if: false 
         #if:github.event_name == 'release'
-        uses: appleboy/ssh-action@v0.1.7
+        uses: appleboy/ssh-action@d91a1af6f57cd4478ceee14d7705601dafabaa19 # v0.1.7
         with:
           host: ${{ vars.DEPLOY_HOST }}
           username: ${{ secrets.DEPLOY_USER }}

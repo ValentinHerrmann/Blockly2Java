@@ -4,7 +4,7 @@
   "description": "Blockly2Java - Visual Programming to Java Code",
   "private": true,
   "scripts": {
-    "postinstall": "cd custom-generator-codelab && npm install",
+    "postinstall": "cd custom-generator-codelab && npm ci",
     "setup": "cd custom-generator-codelab && npm run setup",
     "setup:submodule": "cd custom-generator-codelab && npm run setup:submodule",
     "setup:dummy": "cd custom-generator-codelab && npm run setup:dummy",

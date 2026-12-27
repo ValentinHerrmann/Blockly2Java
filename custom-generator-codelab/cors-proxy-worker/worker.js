@@ -4,9 +4,13 @@
  * isomorphic-git sends requests in the form:
  *   https://<worker-host>/<git-host>/<path>?<query>
  *
- * The worker reconstructs the target URL, forwards the request with all
- * headers (including Authorization), and adds the necessary CORS response
- * headers so the browser accepts the response.
+ * The worker reconstructs the target URL, forwards the request including its
+ * Authorization header, and adds the necessary CORS response headers so the
+ * browser accepts the response.
+ *
+ * It is not a general-purpose proxy: only the three git smart-HTTP requests
+ * (info/refs, git-upload-pack, git-receive-pack) over https are forwarded,
+ * and responses are never served as HTML or script from this origin.
  *
  * Deploy with:
  *   npx wrangler deploy
@@ -17,61 +21,105 @@
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  // The wildcard does not cover Authorization, so it is listed explicitly.
+  'Access-Control-Allow-Headers': '*, Authorization',
   'Access-Control-Expose-Headers': '*',
   'Access-Control-Max-Age': '86400',
 };
 
+const FORWARDED_HEADERS = [
+  'accept', 'authorization', 'content-encoding', 'content-type', 'git-protocol', 'user-agent',
+];
+
+const GIT_SERVICES = ['git-upload-pack', 'git-receive-pack'];
+
+function textResponse(message, status) {
+  return new Response(message, {
+    status,
+    headers: { ...CORS_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' },
+  });
+}
+
+/** Whether the URL is one of the three git smart-HTTP requests. */
+function isGitUrl(method, { pathname, searchParams }) {
+  if (method === 'GET') {
+    return pathname.endsWith('/info/refs') && GIT_SERVICES.includes(searchParams.get('service'));
+  }
+  return method === 'POST' && GIT_SERVICES.some((service) => pathname.endsWith('/' + service));
+}
+
+/**
+ * Returns the https URL for a git smart-HTTP request, or null for anything
+ * else (other paths, IP addresses, single-label hosts, embedded credentials).
+ */
+function getGitTarget(method, requestUrl) {
+  const url = new URL(requestUrl);
+  if (!isGitUrl(method, url)) return null;
+
+  let target;
+  try {
+    target = new URL('https://' + url.pathname.slice(1) + url.search);
+  } catch {
+    return null;
+  }
+  if (target.username || target.password) return null;
+  if (!/^([a-z0-9-]+\.)+[a-z][a-z0-9-]*$/.test(target.hostname)) return null;
+  return target.href;
+}
+
 export default {
   async fetch(request) {
-    // ── CORS preflight ────────────────────────────────────────────────────
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
-    // ── Build target URL ──────────────────────────────────────────────────
-    const url = new URL(request.url);
-
-    // pathname starts with '/', the rest is the target host + path.
-    // isomorphic-git strips the scheme, so we always prepend https://.
-    const targetPath = url.pathname.slice(1) + url.search;
-    if (!targetPath) {
-      return new Response('Missing target URL', { status: 400 });
+    const targetUrl = getGitTarget(request.method, request.url);
+    if (!targetUrl) {
+      return textResponse('Only git requests are supported', 403);
     }
 
-    const targetUrl = /^https?:\/\//i.test(targetPath)
-      ? targetPath
-      : 'https://' + targetPath;
+    const fwdHeaders = new Headers();
+    for (const name of FORWARDED_HEADERS) {
+      const value = request.headers.get(name);
+      if (value !== null) fwdHeaders.set(name, value);
+    }
 
-    // ── Forward headers, stripping browser-only ones ──────────────────────
-    const fwdHeaders = new Headers(request.headers);
-    fwdHeaders.delete('origin');
-    fwdHeaders.delete('referer');
-
-    // ── Proxy the request ─────────────────────────────────────────────────
     let proxyResponse;
     try {
+      // Redirects are followed for renamed repositories. Authorization is
+      // dropped on cross-origin redirects, see wrangler.toml.
       proxyResponse = await fetch(targetUrl, {
-        method:  request.method,
+        method: request.method,
         headers: fwdHeaders,
-        body:    ['GET', 'HEAD'].includes(request.method) ? undefined : request.body,
+        body: request.method === 'POST' ? request.body : undefined,
         redirect: 'follow',
       });
     } catch (err) {
-      return new Response('Proxy error: ' + err.message, { status: 502 });
+      return textResponse('Proxy error: ' + err.message, 502);
     }
 
-    // ── Return response with CORS headers ─────────────────────────────────
-    const resHeaders = new Headers(proxyResponse.headers);
-    for (const [k, v] of Object.entries(CORS_HEADERS)) {
-      resHeaders.set(k, v);
+    // A redirect must not turn this into a proxy for arbitrary pages.
+    if (proxyResponse.redirected && !isGitUrl(request.method, new URL(proxyResponse.url))) {
+      return textResponse('Redirect to a non-git URL', 502);
     }
+
+    const resHeaders = new Headers(proxyResponse.headers);
+    resHeaders.delete('set-cookie');
+    for (const [name, value] of Object.entries(CORS_HEADERS)) {
+      resHeaders.set(name, value);
+    }
+    // Other people's content must not run on this domain.
+    if (!/^application\/x-git-/i.test(resHeaders.get('content-type') ?? '')) {
+      resHeaders.set('Content-Type', 'text/plain; charset=utf-8');
+    }
+    resHeaders.set('X-Content-Type-Options', 'nosniff');
+    resHeaders.set('Content-Security-Policy', "default-src 'none'; sandbox");
 
     return new Response(proxyResponse.body, {
-      status:     proxyResponse.status,
+      status: proxyResponse.status,
       statusText: proxyResponse.statusText,
-      headers:    resHeaders,
+      headers: resHeaders,
     });
   },
 };

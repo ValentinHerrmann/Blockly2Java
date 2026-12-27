@@ -46,8 +46,8 @@ A visual programming environment that converts Blockly blocks into Java code. Bl
 
 ## Prerequisites
 
-- **Node.js** 18.x or higher
-- **npm** 9.x or higher
+- **Node.js** 24 LTS (22.22.2 or later also works)
+- **npm** 10 or higher
 - **Git**
 
 ---

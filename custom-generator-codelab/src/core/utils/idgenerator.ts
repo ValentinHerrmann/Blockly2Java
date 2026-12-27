@@ -34,46 +34,28 @@ const internal = {
     const length = 20;
     const soupLength = soup.length;
     const id = [];
-    const bytes = secureRandomBytes(length);
     for (let i = 0; i < length; i++) {
-      id[i] = soup.charAt(bytes[i] % soupLength);
+      id[i] = soup.charAt(randomInt(soupLength));
     }
     return id.join('');
   },
 };
 export const TEST_ONLY = internal;
 
-/** Return cryptographically secure random bytes when available. */
-function secureRandomBytes(n: number): Uint8Array {
-  if (typeof globalThis !== 'undefined' && (globalThis as any).crypto && typeof (globalThis as any).crypto.getRandomValues === 'function') {
-    const arr = new Uint8Array(n);
-    (globalThis as any).crypto.getRandomValues(arr);
-    return arr;
-  }
-  try {
-    // Node.js fallback
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const nodeCrypto = require('node:crypto');
-    return nodeCrypto.randomBytes(n);
-  } catch (e) {
-    // Last-resort fallback to Math.random (non-crypto). This is intentional:
-    // when no CSPRNG is available we produce small, bounded, non-sensitive
-    // randomness for DOM IDs and similar non-cryptographic uses. NOSONAR
-    const arr = new Uint8Array(n);
-    // NOSONAR: intentional non-crypto fallback
-    for (let i = 0; i < n; i++) arr[i] = Math.floor(Math.random() * 256); // NOSONAR
-    return arr;
-  }
-}
-
 /**
- * Return a random integer in [0, max).
- * Uses cryptographically secure source when possible.
+ * Return a uniformly distributed random integer in [0, max) for integer
+ * max <= 2^32. Uses cryptographically secure source when possible.
  */
 export function randomInt(max: number): number {
   if (max <= 0) return 0;
-  const uint32 = secureRandomUint32();
-  return uint32 % max;
+  // Mask to the next power of two and redraw values that are too large.
+  // A plain `% max` would make small results more likely.
+  const mask = 0xffffffff >>> Math.clz32((max - 1) || 1);
+  let value: number;
+  do {
+    value = (secureRandomUint32() & mask) >>> 0;
+  } while (value >= max);
+  return value;
 }
 
 function secureRandomUint32(): number {
@@ -87,16 +69,15 @@ function secureRandomUint32(): number {
     return nodeCrypto.randomBytes(4).readUInt32LE(0);
   } catch (e) {
     // NOSONAR: intentional non-crypto fallback for environments without crypto.
-    return Math.floor(Math.random() * 0xffffffff); // NOSONAR
+    return Math.floor(Math.random() * 0x100000000); // NOSONAR
   }
 }
 
 /** Return a numeric suffix string similar to String(Math.random()).substring(2) */
 export function randomSuffix(digits = 10): string {
-  const bytes = secureRandomBytes(digits);
   let s = '';
   for (let i = 0; i < digits; i++) {
-    s += (bytes[i] % 10).toString();
+    s += randomInt(10).toString();
   }
   return s;
 }

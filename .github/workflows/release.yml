@@ -10,10 +10,7 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: write
-  pages: write
-  id-token: write
+permissions: {}
 
 # Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queue.
 # However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
@@ -24,48 +21,48 @@ concurrency:
 jobs:
   push-to-release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: onlineide
           submodules: recursive
           fetch-depth: 0
 
       - name: Push to release branch
+        env:
+          RELEASE_VERSION: ${{ github.event.release.tag_name || inputs.release_name }}
         run: |
           git fetch origin
-          
-          if [ "${{ github.event_name }}" = "release" ]; then
-            release_version="${{ github.event.release.tag_name }}"
-          else
-            release_version="${{ github.event.inputs.release_name }}"
-          fi
           
           # Configure git
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           
           # Write version to VERSION file
-          echo "$release_version" > VERSION
+          echo "$RELEASE_VERSION" > VERSION
           
           # Commit the updated VERSION file to onlineide branch
           git add VERSION
-          git commit -m "chore: update VERSION to $release_version [skip ci]" --allow-empty
+          git commit -m "chore: update VERSION to $RELEASE_VERSION [skip ci]" --allow-empty
           git push origin HEAD:refs/heads/onlineide
           
           # Create a version of the commit without [skip ci] for the release branch so Cloudflare Pages deploys it
-          git commit --amend -m "chore: update VERSION to $release_version"
+          git commit --amend -m "chore: update VERSION to $RELEASE_VERSION"
           git push origin HEAD:refs/heads/release --force
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '20'
+          node-version-file: '.node-version'
           cache: 'npm'
+          cache-dependency-path: '**/package-lock.json'
 
       - name: Install dependencies
-        run: npm ci
+        working-directory: custom-generator-codelab
+        run: npm ci --ignore-scripts
 
       - name: Build frontend
         env:
@@ -77,7 +74,7 @@ jobs:
         run: npm run build
 
       - name: Upload Pages Artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: custom-generator-codelab/dist
 
@@ -87,9 +84,12 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     needs: push-to-release
+    permissions:
+      pages: write
+      id-token: write
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
 
 
