@@ -1,4 +1,4 @@
-FROM node:24-alpine AS builder
+FROM node:26-alpine AS builder
 WORKDIR /app
 
 # Install dependencies. No package needs an install script, so none may run.
@@ -17,7 +17,7 @@ ENV NODE_OPTIONS=--max_old_space_size=2048
 RUN npm run build
 
 # --- Production stage: static files plus the file server only ---
-FROM node:24-alpine AS production
+FROM node:26-alpine AS production
 WORKDIR /app
 ENV NODE_ENV=production
 
