@@ -110,7 +110,7 @@ Blockly.Blocks["defconstructor"] = {
     // Use the unique paramIds_ to get the correct variable model for each
     // parameter, even when multiple parameters share the same name.
     return (this.paramIds_ || [])
-      .map(id => this.workspace.getVariableById(id))
+      .map(id => this.workspace.getVariableMap().getVariableById(id))
       .filter(Boolean);
   }
 };

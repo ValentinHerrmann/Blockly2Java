@@ -41,8 +41,8 @@ function _makeAutoNameOnchange(prefix) {
     if (!conflict) return;
     // Assign a fresh variable with the next free name to this block only.
     let n = 1;
-    while (ws.getVariable(prefix + n, VAR_TYPE_LOCAL)) n++;
-    const newVar = ws.createVariable(prefix + n, VAR_TYPE_LOCAL);
+    while (ws.getVariableMap().getVariable(prefix + n, VAR_TYPE_LOCAL)) n++;
+    const newVar = ws.getVariableMap().createVariable(prefix + n, VAR_TYPE_LOCAL);
     varField.setValue(newVar.getId());
   };
 }
@@ -1321,7 +1321,7 @@ Blockly.Blocks['gfx_event_handler'] = {
     const ws = this.workspace;
     if (!ws) return;
     for (const name of (GFX_EVENT_PARAM_VARS[eventName] ?? [])) {
-      if (!ws.getVariable(name, '')) ws.createVariable(name, '');
+      if (!ws.getVariableMap().getVariable(name, '')) ws.getVariableMap().createVariable(name, '');
     }
   },
 

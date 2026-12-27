@@ -9,6 +9,7 @@ import {javaGenerator} from './generators/java';
 import {save, load} from './serialization';
 import {toolbox} from './toolbox.js';
 import { normalMethodFlyoutCategory, staticMethodFlyoutCategory, normalAttrFlyoutCategory, localVarFlyoutCategory, staticAttrFlyoutCategory, paramFlyoutCategory, allVariablesFlyoutCategory, allAttrFlyoutCategory } from './blocks/java_variable_blocks.js';
+import './blocks/plugin_blocks.js';
 import './blocks/constructor.js';
 import './blocks/java_method_blocks.js';
 import './blocks/java_object_call_blocks.js';
@@ -468,13 +469,13 @@ function enableToolboxFolderHoverOpen(workspace) {
   const toolboxDiv =
     toolbox.HtmlDiv ??
     toolbox.getDiv?.() ??
-    document.querySelector('.blocklyToolboxDiv');
+    document.querySelector('.blocklyToolbox');
   if (!toolboxDiv || toolboxDiv.dataset.b2jHoverOpenBound === 'true') return;
 
   const getHoveredItem = (target) => {
     if (!(target instanceof Element)) return null;
 
-    const row = target.closest('.blocklyTreeRow');
+    const row = target.closest('.blocklyToolboxCategory');
     if (!row) return null;
 
     const itemId = row.getAttribute('id') ?? row.closest('[id]')?.getAttribute('id');
@@ -496,7 +497,7 @@ function enableToolboxFolderHoverOpen(workspace) {
 
   const isInsideToolboxOrFlyout = (target) => {
     if (!(target instanceof Element)) return false;
-    return Boolean(target.closest('.blocklyToolboxDiv, .blocklyFlyout'));
+    return Boolean(target.closest('.blocklyToolbox, .blocklyFlyout'));
   };
 
   const collapseAllFolders = () => {
@@ -581,7 +582,7 @@ function ensureForLoopVarsAreLocal(workspace) {
       if (!field) continue;
       const oldId = field.getValue();
       if (!oldId) continue;
-      const oldVar = workspace.getVariableById(oldId);
+      const oldVar = workspace.getVariableMap().getVariableById(oldId);
       if (!oldVar) continue;
       if (oldVar.type === 'local') continue; // already correct
 
@@ -590,24 +591,19 @@ function ensureForLoopVarsAreLocal(workspace) {
       let newName = baseName;
       let suffix = 1;
       // Ensure we don't collide with an existing local variable of the same name.
-      while (workspace.getVariable(newName, 'local')) {
+      while (workspace.getVariableMap().getVariable(newName, 'local')) {
         newName = `${baseName}_${suffix++}`;
       }
-      const newVar = workspace.createVariable(newName, 'local');
+      const newVar = workspace.getVariableMap().createVariable(newName, 'local');
       const newId = newVar.getId();
       // Point this loop block's VAR field at the fresh local variable.
       field.setValue(newId);
       // If the old variable is now unused anywhere, remove it to avoid
       // leaving a duplicate attribute variable behind.
       try {
-        const remaining = workspace.getVariableUsesById(oldId) || [];
+        const remaining = Blockly.Variables.getVariableUsesById(workspace, oldId);
         if (remaining.length === 0) {
-          if (workspace.variableMap && typeof workspace.variableMap.deleteVariable === 'function') {
-            workspace.variableMap.deleteVariable(oldVar);
-          } else {
-            // Fallback: best-effort deletion.
-            workspace.deleteVariableById(oldId);
-          }
+          workspace.getVariableMap().deleteVariable(oldVar);
         }
       } catch (err) {
         // Non-fatal — leave the old variable alone if deletion fails.
@@ -931,9 +927,9 @@ function setupListeners(workspace) {
     }
 
     // Delete any 'param' workspace variable not claimed by a surviving block.
-    for (const variable of workspace.getVariablesOfType('param')) {
+    for (const variable of workspace.getVariableMap().getVariablesOfType('param')) {
       if (!claimedNames.has(variable.name)) {
-        workspace.deleteVariableById(variable.getId());
+        Blockly.Variables.deleteVariable(workspace, variable);
       }
     }
   });

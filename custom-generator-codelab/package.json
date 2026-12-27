@@ -41,9 +41,11 @@
     "webpack-dev-server": "^6.4.1"
   },
   "dependencies": {
-    "@blockly/continuous-toolbox": "^5.0.19",
+    "@blockly/continuous-toolbox": "^13.5.1",
+    "@blockly/field-colour": "^13.5.1",
+    "@blockly/field-multilineinput": "^13.5.1",
     "@isomorphic-git/lightning-fs": "^4.10.5",
-    "blockly": "^10.4.3",
+    "blockly": "^13.5.1",
     "buffer": "^6.0.3",
     "isomorphic-git": "^1.45.16",
     "jszip": "^3.10.2",

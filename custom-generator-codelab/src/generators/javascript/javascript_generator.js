@@ -232,7 +232,7 @@ function isValidTypeString(s) {
  * Falls back to generator.getVariableName(varId) for variables without a prefix.
  */
 export function getVarCodeName(workspace, generator, varId) {
-  const varModel = workspace?.getVariableById?.(varId);
+  const varModel = workspace?.getVariableMap().getVariableById(varId);
   if (varModel) {
     const parsed = parseExplicitSignature(varModel.name);
     if (parsed) return parsed.name;
@@ -420,7 +420,7 @@ function _resolveGetterType(argBlock, workspace) {
 
   // Get the display name from the workspace variable model.
   // Strip any explicit type prefix to get just the parameter name.
-  const varModel = workspace?.getVariableById?.(varId);
+  const varModel = workspace?.getVariableMap().getVariableById(varId);
   let rawName = varModel?.name ?? '';
   if (!rawName) return TYPES.UNKNOWN;
 
@@ -976,7 +976,7 @@ function _resolveSetterType(setterTypes) {
 function _getVariableTypeImpl(workSpace, varId, useCompares, recursionDeepness) {
   // If the variable's display name encodes an explicit type (e.g. "int test"),
   // that type unconditionally overrides any automatic inference.
-  const _varModel = workSpace.getVariableById?.(varId);
+  const _varModel = workSpace.getVariableMap().getVariableById(varId);
   if (_varModel) {
     const _explicit = parseExplicitSignature(_varModel.name);
     if (_explicit?.type) return _explicit.type;
@@ -1144,6 +1144,20 @@ export class JavascriptGenerator extends Blockly.CodeGenerator {
   }
 
   /**
+   * Like Blockly's valueToCode, but a missing input yields no code instead of
+   * an error. Several block generators probe for inputs that only some
+   * variants of a block have (e.g. RETURN on methods without a return value).
+   */
+  valueToCode(block, name, outerOrder) {
+    return block.getInput(name) ? super.valueToCode(block, name, outerOrder) : '';
+  }
+
+  /** Like Blockly's statementToCode, but a missing input yields no code. */
+  statementToCode(block, name) {
+    return block.getInput(name) ? super.statementToCode(block, name) : '';
+  }
+
+  /**
    * Initialise the database of variable names.
    * @param {!Workspace} workspace Workspace to generate code from.
    */
@@ -1180,12 +1194,12 @@ export class JavascriptGenerator extends Blockly.CodeGenerator {
     // ask the workspace instead of scanning block types.
     const blocks = workspace.getAllBlocks(false);
     const staticAttrVarIds = new Set(
-      workspace.getVariablesOfType('static').map(v => v.getId())
+      workspace.getVariableMap().getVariablesOfType('static').map(v => v.getId())
     );
     // 'param' vars (method parameters) also must not get class-level declarations.
     const localVarIds = new Set([
-      ...workspace.getVariablesOfType('local').map(v => v.getId()),
-      ...workspace.getVariablesOfType('param').map(v => v.getId()),
+      ...workspace.getVariableMap().getVariablesOfType('local').map(v => v.getId()),
+      ...workspace.getVariableMap().getVariablesOfType('param').map(v => v.getId()),
     ]);
 
     let def_map = new Map();
@@ -1262,7 +1276,7 @@ export class JavascriptGenerator extends Blockly.CodeGenerator {
         let name = this.nameDB_.getName(varId, Blockly.Names.NameType.VARIABLE);
         // bare name part as the base for the code identifier (e.g. "int test" → "test"),
         // but still run it through nameDB_ to ensure it is safe and unique.
-        const _rawVarName = workspace.getVariableById(varId)?.name ?? '';
+        const _rawVarName = workspace.getVariableMap().getVariableById(varId)?.name ?? '';
         const _parsedVarName = parseExplicitSignature(_rawVarName);
         const _explicitModifier = _parsedVarName?.modifier ?? null;
         if (_parsedVarName) {
@@ -1535,7 +1549,7 @@ export class JavascriptGenerator extends Blockly.CodeGenerator {
         // Collect comments for all value arguments.
         // Don't collect comments for nested statements.
         for (let i = 0; i < block.inputList.length; i++) {
-          if (block.inputList[i].type === Blockly.inputTypes.VALUE) {
+          if (block.inputList[i].type === Blockly.inputs.inputTypes.VALUE) {
             const childBlock = block.inputList[i].connection.targetBlock();
             if (childBlock) {
               comment = this.allNestedComments(childBlock);

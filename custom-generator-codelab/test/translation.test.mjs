@@ -16,6 +16,9 @@ const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', {
 });
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
+globalThis.HTMLElement = dom.window.HTMLElement;
+globalThis.XMLSerializer = dom.window.XMLSerializer;
+globalThis.DOMParser = dom.window.DOMParser;
 globalThis.sessionStorage = dom.window.sessionStorage;
 globalThis.localStorage = dom.window.localStorage;
 Object.defineProperty(globalThis, 'navigator', {
@@ -25,13 +28,14 @@ Object.defineProperty(globalThis, 'navigator', {
 });
 
 // Import standard Blockly blocks
-import 'blockly/blocks.js';
+import 'blockly/blocks';
 
 import * as Blockly from 'blockly/core';
-import deLocale from 'blockly/msg/de.js';
+import * as deLocale from 'blockly/msg/de';
 Blockly.setLocale(deLocale);
 
 // Import custom blocks to register them
+import '../src/blocks/plugin_blocks.js';
 import '../src/blocks/constructor.js';
 import '../src/blocks/java_method_blocks.js';
 import '../src/blocks/java_object_call_blocks.js';
@@ -42,6 +46,7 @@ import '../src/blocks/arrays.js';
 import '../src/blocks/lists.js';
 import { javaGenerator, setClassName, setExtendsClass } from '../src/generators/java.js';
 import { CodeTransformer } from '../src/utils/CodeTransformer.js';
+import { toolbox } from '../src/toolbox.js';
 
 describe('Blockly to Java Translation Tests', () => {
   const fixturesDir = path.resolve(__dirname, 'fixtures');
@@ -130,3 +135,43 @@ describe('Blockly to Java Translation Tests', () => {
   });
 });
 
+// Catches Blockly upgrades that remove a block type or an API that one of our
+// blocks or generators depends on.
+describe('Toolbox blocks', () => {
+  const collectBlocks = (contents) => contents.flatMap(item => [
+    ...(item.kind === 'block' ? [item] : []),
+    ...collectBlocks(item.contents ?? []),
+  ]);
+  const definitions = collectBlocks(toolbox.contents);
+  const extraDefinitions = [
+    { type: 'text_multiline', fields: { TEXT: 'a\nb' } },
+    { type: 'procedures_defnoreturn', fields: { NAME: 'f' }, extraState: { params: [{ name: 'a', id: 'a1' }] } },
+    { type: 'procedures_callnoreturn', extraState: { name: 'f', params: ['a'] } },
+  ];
+
+  for (const [index, definition] of [...definitions, ...extraDefinitions].entries()) {
+    it(`should create, generate and reload ${definition.type} (#${index})`, () => {
+      setClassName('Main');
+      setExtendsClass('');
+      const workspace = new Blockly.Workspace();
+      Blockly.common.setMainWorkspace(workspace);
+      try {
+        const block = Blockly.serialization.blocks.append(structuredClone(definition), workspace);
+        // Statements only produce code inside a method.
+        if (block.previousConnection) {
+          const method = Blockly.serialization.blocks.append(
+            { type: 'java_method_noreturn', fields: { NAME: 'm' } }, workspace);
+          method.getInput('STACK').connection.connect(block.previousConnection);
+        }
+        const code = javaGenerator.workspaceToCode(workspace);
+
+        const saved = Blockly.serialization.workspaces.save(workspace);
+        workspace.clear();
+        Blockly.serialization.workspaces.load(saved, workspace);
+        assert.strictEqual(javaGenerator.workspaceToCode(workspace), code);
+      } finally {
+        workspace.dispose();
+      }
+    });
+  }
+});
