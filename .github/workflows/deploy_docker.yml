@@ -103,7 +103,7 @@ jobs:
       - name: Deploy on server via SSH (pull image and restart container)
         if: false 
         #if:github.event_name == 'release'
-        uses: appleboy/ssh-action@d91a1af6f57cd4478ceee14d7705601dafabaa19 # v0.1.7
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         with:
           host: ${{ vars.DEPLOY_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
