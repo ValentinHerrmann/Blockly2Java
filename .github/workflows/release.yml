@@ -61,7 +61,8 @@ jobs:
           cache-dependency-path: '**/package-lock.json'
 
       - name: Install dependencies
-        run: npm ci
+        working-directory: custom-generator-codelab
+        run: npm ci --ignore-scripts
 
       - name: Build frontend
         env:

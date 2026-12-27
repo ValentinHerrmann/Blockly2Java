@@ -2,8 +2,10 @@ FROM node:24-alpine AS builder
 WORKDIR /app
 
 # Install dependencies. No package needs an install script, so none may run.
-COPY custom-generator-codelab/package*.json ./custom-generator-codelab/
-RUN cd custom-generator-codelab && npm ci --ignore-scripts
+WORKDIR /app/custom-generator-codelab
+COPY custom-generator-codelab/package*.json ./
+RUN npm ci --ignore-scripts
+WORKDIR /app
 
 # Copy source and build. The Online-IDE is deployed separately.
 COPY . .
