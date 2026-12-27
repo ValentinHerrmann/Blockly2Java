@@ -10,7 +10,7 @@
 
 // Former goog.module ID: Blockly.JavaScript.procedures
 
-import { javascriptGenerator } from 'blockly/javascript.js';
+import { javascriptGenerator } from 'blockly/javascript';
 import {getType, getVariableType, Order, getClassName, TYPES, adjustStaticName} from './javascript_generator.js';
 import * as Blockly from "blockly";
 
@@ -65,7 +65,7 @@ export function procedures_defreturn(block, generator) {
   }
 
   const args = [];
-  const variables = block.getVars();
+  const variables = block.arguments_;
   //console.log("Variables: " + variables.join(', '));
 
 
@@ -106,7 +106,7 @@ export function procedures_callreturn(block, generator) {
   // Call a procedure with a return value.
   const funcName = generator.getProcedureName(block.getFieldValue('NAME'));
   const args = [];
-  const variables = block.getVars();
+  const variables = block.arguments_;
   for (let i = 0; i < variables.length; i++) {
     args[i] = generator.valueToCode(block, 'ARG' + i, Order.NONE) ||
         'null';

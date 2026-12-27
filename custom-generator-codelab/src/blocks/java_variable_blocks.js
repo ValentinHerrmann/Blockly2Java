@@ -203,7 +203,7 @@ Blockly.Blocks['java_param_get'] = {
 
     const varId = this.getFieldValue('VAR');
     if (!varId) return;
-    if (this.workspace.getVariableById(varId)) return; // already exists — nothing to do
+    if (this.workspace.getVariableMap().getVariableById(varId)) return; // already exists — nothing to do
 
     // Retrieve the display name from the field.
     const field = this.getField('VAR');
@@ -214,14 +214,14 @@ Blockly.Blocks['java_param_get'] = {
     // with a same-named param will have distinct IDs and therefore distinct
     // workspace variables, so ParamFieldVariable.getOptions() can filter them.
     try {
-      this.workspace.createVariable(varName, VAR_TYPE_PARAM, varId);
+      this.workspace.getVariableMap().createVariable(varName, VAR_TYPE_PARAM, varId);
     } catch (e) {
       console.warn("Variable creation failed, falling back to existing parameter variable:", e);
       // Blockly's VariableMap throws when a same-name+type variable with a
       // *different* ID already exists.  This can happen if the user loaded
       // a workspace where variable IDs were not unique.  Fall back gracefully:
       // redirect to the existing variable so the block is not left broken.
-      const existing = this.workspace.getVariable(varName, VAR_TYPE_PARAM);
+      const existing = this.workspace.getVariableMap().getVariable(varName, VAR_TYPE_PARAM);
       if (existing) field.setValue(existing.getId());
     }
   },
@@ -303,7 +303,7 @@ function varField(variable) {
 // Helper: show a small popup dialog with "Rename" / "Delete" choices.
 // ─────────────────────────────────────────────────────────────────────────────
 function _showVarManageDialog(workspace, varId) {
-  const v = workspace.getVariableById(varId);
+  const v = workspace.getVariableMap().getVariableById(varId);
   if (!v) return;
 
   // Remove any existing dialog first.
@@ -347,18 +347,18 @@ function _showVarManageDialog(workspace, varId) {
   }
 
   btnRow.appendChild(makeBtn('📝      Umbenennen', '#555', () => {
-    const current = workspace.getVariableById(varId);
+    const current = workspace.getVariableMap().getVariableById(varId);
     if (!current) return;
     const newName = prompt('Neue Variable umbenennen:', current.name);
     if (newName && newName.trim() && newName.trim() !== current.name) {
-      workspace.renameVariableById(varId, newName.trim());
+      workspace.getVariableMap().renameVariable(current, newName.trim());
     }
   }));
   btnRow.appendChild(makeBtn('🚮  Löschen', '#7a2020', () => {
-    const current = workspace.getVariableById(varId);
+    const current = workspace.getVariableMap().getVariableById(varId);
     if (!current) return;
     if (confirm('Variable "' + current.name + '" wirklich löschen?')) {
-      workspace.deleteVariableById(varId);
+      Blockly.Variables.deleteVariable(workspace, current);
     }
   }));
 
@@ -739,7 +739,7 @@ export function staticMethodFlyoutCategory(workspace) {
 }
 
 function fillVariableFlyout(workspace, varType, prefix, opts, xmlList) {
-  const variables = workspace.getVariablesOfType(varType);
+  const variables = workspace.getVariableMap().getVariablesOfType(varType);
   for (let idx = 0; idx < variables.length; idx++) {
     const variable = variables[idx];
     const id = variable.getId();

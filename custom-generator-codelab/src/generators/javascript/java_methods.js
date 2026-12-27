@@ -47,7 +47,7 @@ function isDescendantOf(block, ancestor) {
 function _checkParamBlock(pb, paramName, ws) {
   const varId = pb.getFieldValue('VAR');
   if (!varId) return null;
-  const varModel = ws?.getVariableById(varId);
+  const varModel = ws?.getVariableMap().getVariableById(varId);
   const displayName = varModel?.name ?? pb.getField('VAR')?.getText?.() ?? '';
   if (displayName !== paramName) return null;
 

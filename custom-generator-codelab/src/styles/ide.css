@@ -75,7 +75,7 @@
 /* ── Blockly dark-mode theme overrides ── */
 
 .blocklyMainBackground        { fill: var(--primary-bg) !important; }
-.blocklyToolboxDiv            { background-color: var(--secondary-bg) !important; }
+.blocklyToolbox            { background-color: var(--secondary-bg) !important; }
 .blocklyFlyoutBackground      { fill: var(--secondary-bg) !important; }
 
 /* Strip borders/outlines that Blockly adds to its SVG elements */

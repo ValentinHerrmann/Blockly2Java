@@ -16,6 +16,14 @@ export async function resolve(specifier, context, nextResolve) {
     };
   }
 
+  // The plugins are CommonJS bundles whose named exports Node cannot detect.
+  if (specifier === '@blockly/field-colour' || specifier === '@blockly/field-multilineinput') {
+    return {
+      shortCircuit: true,
+      url: 'virtual:' + specifier
+    };
+  }
+
   if (specifier.startsWith('.') || specifier.startsWith('/')) {
     const ext = path.extname(specifier);
     if (!ext) {
@@ -77,6 +85,18 @@ export async function load(url, context, nextLoad) {
         import pkg from '${fileUrl}';
         export const javascriptGenerator = pkg;
         export default pkg;
+      `
+    };
+  }
+
+  if (url.startsWith('virtual:@blockly/')) {
+    const pkgPath = path.resolve('node_modules', url.slice('virtual:'.length), 'dist/index.js');
+    return {
+      shortCircuit: true,
+      format: 'module',
+      source: `
+        import pkg from '${pathToFileURL(pkgPath).href}';
+        export const { installAllBlocks } = pkg;
       `
     };
   }
